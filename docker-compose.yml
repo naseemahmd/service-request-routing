@@ -1,0 +1,93 @@
+version: '3.9'
+
+services:
+
+  # ── Infrastructure ──────────────────────────────────────────────
+
+  rabbitmq:
+    image: rabbitmq:3.12-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"      # AMQP
+      - "15672:15672"    # Management UI → http://localhost:15672 (guest/guest)
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Application Services ─────────────────────────────────────────
+
+  api-gateway:
+    build: ./services/api-gateway
+    container_name: api-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      VALIDATION_SERVICE_URL: http://validation-service:8001
+    depends_on:
+      - validation-service
+
+  validation-service:
+    build: ./services/validation-service
+    container_name: validation-service
+    ports:
+      - "8001:8001"
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  nlp-service:
+    build: ./services/nlp-service
+    container_name: nlp-service
+    ports:
+      - "8002:8002"
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      MODEL_PATH: /app/models/classifier.pkl
+      CONFIDENCE_THRESHOLD: "0.6"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  routing-service:
+    build: ./services/routing-service
+    container_name: routing-service
+    ports:
+      - "8003:8003"
+    environment:
+      REDIS_URL: redis://redis:6379
+      NLP_SERVICE_URL: http://nlp-service:8002
+      CIRCUIT_BREAKER_THRESHOLD: "3"
+    depends_on:
+      redis:
+        condition: service_healthy
+      nlp-service:
+        - service_started
+
+  dashboard-service:
+    build: ./services/dashboard-service
+    container_name: dashboard-service
+    ports:
+      - "8004:8004"
+    environment:
+      REDIS_URL: redis://redis:6379
+      ROUTING_SERVICE_URL: http://routing-service:8003
+    depends_on:
+      - routing-service
