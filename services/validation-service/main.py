@@ -34,7 +34,8 @@ class ComplaintRequest(BaseModel):
 def preprocess_text(text: str) -> str:
     """Clean complaint text for NLP processing."""
     text = text.lower()
-    text = re.sub(r'[^a-z0-9\s]', '', text)   # remove punctuation
+    text = re.sub(r'x{2,}', ' ', text)         # drop CFPB-style redactions (xxxx)
+    text = re.sub(r'[^a-z0-9\s]', '', text)    # remove punctuation
     text = re.sub(r'\s+', ' ', text).strip()   # collapse whitespace
     return text
 

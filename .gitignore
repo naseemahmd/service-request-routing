@@ -41,6 +41,7 @@ data/*
 !data/samples/
 data/samples/*
 !data/samples/.gitkeep
+!data/samples/*.csv
 
 # Models & large artifacts
 models/

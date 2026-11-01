@@ -38,18 +38,31 @@ circuit_state = {
     "reset_timeout": 60,  # try again after 60 seconds
 }
 
-# Keyword fallback routing (used when Circuit Breaker is open)
+# Keyword fallback routing (used when Circuit Breaker is open).
 KEYWORD_RULES = {
-    "credit card": "Credit & Banking",
-    "mortgage": "Mortgage & Loans",
-    "loan": "Mortgage & Loans",
-    "debt": "Debt Collection",
+    "credit report": "Credit Reporting",
+    "credit bureau": "Credit Reporting",
     "student loan": "Student Loans",
-    "bank account": "Credit & Banking",
-    "fraud": "Fraud & Identity Theft",
-    "identity theft": "Fraud & Identity Theft",
-    "checking account": "Credit & Banking",
-    "vehicle": "Vehicle Loans",
+    "payday loan": "Payday & Personal Loans",
+    "title loan": "Payday & Personal Loans",
+    "money transfer": "Money Transfers",
+    "wire transfer": "Money Transfers",
+    "debt collector": "Debt Collection",
+    "mortgage": "Mortgage",
+    "escrow": "Mortgage",
+    "foreclosure": "Mortgage",
+    "credit card": "Credit Card",
+    "prepaid card": "Credit Card",
+    "car loan": "Consumer & Vehicle Loans",
+    "auto loan": "Consumer & Vehicle Loans",
+    "vehicle": "Consumer & Vehicle Loans",
+    "checking account": "Banking",
+    "savings account": "Banking",
+    "bank account": "Banking",
+    "overdraft": "Banking",
+    "collection": "Debt Collection",
+    "debt": "Debt Collection",
+    "loan": "Consumer & Vehicle Loans",
 }
 
 
