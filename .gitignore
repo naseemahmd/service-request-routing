@@ -51,6 +51,9 @@ models/
 *.onnx
 *.pt
 *.bin
+# the trained model is only 2.3 MB, keep it so the system runs straight after cloning
+!services/nlp-service/models/
+!services/nlp-service/models/classifier.pkl
 
 # Logs & databases
 logs/

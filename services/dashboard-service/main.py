@@ -72,7 +72,30 @@ async def get_stats():
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
-    """Simple HTML dashboard page."""
+    """HTML dashboard page, built from the same numbers as /stats."""
+    stats = await get_stats()
+
+    # circuit breaker card
+    if "error" in stats["circuit_breaker"]:
+        breaker_html = '<div class="card alert"><strong>Circuit Breaker:</strong> could not reach the routing service</div>'
+    elif stats["circuit_breaker"]["open"]:
+        breaker_html = '<div class="card open"><strong>Circuit Breaker: OPEN</strong> - NLP is failing, complaints are routed by keyword fallback</div>'
+    else:
+        breaker_html = '<div class="card ok"><strong>Circuit Breaker: closed</strong> - complaints are routed by the NLP model</div>'
+
+    # one table row per department, busiest first
+    rows = ""
+    workload = stats["department_workload"]
+    for dept in sorted(workload, key=workload.get, reverse=True):
+        rows = rows + "<tr><td>" + dept + "</td><td>" + str(workload[dept]) + "</td></tr>"
+    if rows == "":
+        rows = '<tr><td colspan="2">No complaints routed yet</td></tr>'
+
+    # SLA alerts
+    alerts_html = ""
+    for alert in stats["sla_alerts"]:
+        alerts_html = alerts_html + '<div class="card alert">' + alert["department"] + ": " + str(alert["count"]) + " open requests - " + alert["message"] + "</div>"
+
     return """
     <html>
     <head>
@@ -86,12 +109,20 @@ async def dashboard():
             .alert { background: #fff3cd; border-left: 4px solid #ffc107; }
             .ok { background: #d4edda; border-left: 4px solid #28a745; }
             .open { background: #f8d7da; border-left: 4px solid #dc3545; }
+            table { border-collapse: collapse; background: white; }
+            td, th { padding: 0.5rem 1.5rem; border-bottom: 1px solid #ddd; text-align: left; }
         </style>
     </head>
     <body>
-        <h1>🏛 Citizen Service Request Routing Dashboard</h1>
-        <p>Auto-refreshes every 10 seconds. <a href="/stats">View raw JSON stats →</a></p>
-        <div class="card ok"><strong>System is running.</strong> Check /stats for live data.</div>
+        <h1>Citizen Service Request Routing Dashboard</h1>
+        <p>Auto-refreshes every 10 seconds. <a href="/stats">View raw JSON stats</a></p>
+        <div class="card"><strong>Total complaints routed:</strong> """ + str(stats["total_routed"]) + """</div>
+        """ + breaker_html + alerts_html + """
+        <h2>Workload per department</h2>
+        <table>
+            <tr><th>Department</th><th>Complaints</th></tr>
+            """ + rows + """
+        </table>
     </body>
     </html>
     """
