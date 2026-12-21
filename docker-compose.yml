@@ -88,5 +88,12 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       ROUTING_SERVICE_URL: http://routing-service:8003
+      GATEWAY_URL: http://api-gateway:8000
+      VALIDATION_SERVICE_URL: http://validation-service:8001
+      NLP_SERVICE_URL: http://nlp-service:8002
+      RABBITMQ_API_URL: http://rabbitmq:15672
+      RABBITMQ_USER: guest
+      RABBITMQ_PASS: guest
+      GATEWAY_PUBLIC_URL: http://localhost:8000   # used by the citizen's browser, not inside Docker
     depends_on:
       - routing-service

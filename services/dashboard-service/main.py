@@ -15,6 +15,7 @@ import redis.asyncio as aioredis
 import httpx
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
+from checks import get_queue_stats, check_services
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -24,6 +25,8 @@ app = FastAPI(title="Dashboard Service", version="1.0.0")
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 ROUTING_SERVICE_URL = os.getenv("ROUTING_SERVICE_URL", "http://localhost:8003")
 SLA_ALERT_THRESHOLD = int(os.getenv("SLA_ALERT_THRESHOLD", "50"))  # alert if dept > 50 open requests
+# the address the citizen's browser uses to reach the API gateway
+GATEWAY_PUBLIC_URL = os.getenv("GATEWAY_PUBLIC_URL", "http://localhost:8000")
 
 
 @app.get("/health")
@@ -67,6 +70,59 @@ async def get_stats():
         "circuit_breaker": circuit_status,
         "sla_alerts": alerts,
         "total_routed": sum(workload.values()),
+    }
+
+
+@app.get("/portal", response_class=HTMLResponse)
+def portal():
+    # citizen page - the browser sends the complaint straight to the API gateway
+    f = open("portal.html")
+    html = f.read()
+    f.close()
+    return html.replace("GATEWAY_PUBLIC_URL", GATEWAY_PUBLIC_URL)
+
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin():
+    # admin page - live view of the queue, the services and every routing decision
+    f = open("admin.html")
+    html = f.read()
+    f.close()
+    return html
+
+
+@app.get("/track/{complaint_id}")
+async def track(complaint_id: str):
+    """Where is this complaint now? Used by the portal every second."""
+    routing = {"status": "not_found"}
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            r = await client.get(ROUTING_SERVICE_URL + "/status/" + complaint_id)
+            routing = r.json()
+    except Exception:
+        routing = {"status": "routing_service_down"}
+
+    queue = await get_queue_stats()
+    return {"routing": routing, "queue": queue}
+
+
+@app.get("/live")
+async def live():
+    """Everything the admin page needs, in one call."""
+    stats = await get_stats()
+
+    redis_client = aioredis.from_url(REDIS_URL)
+    items = await redis_client.lrange("recent_routes", 0, 19)
+    await redis_client.aclose()
+    recent = []
+    for item in items:
+        recent.append(json.loads(item))
+
+    return {
+        "services": await check_services(),
+        "queue": await get_queue_stats(),
+        "stats": stats,
+        "recent": recent,
     }
 
 
@@ -115,7 +171,8 @@ async def dashboard():
     </head>
     <body>
         <h1>Citizen Service Request Routing Dashboard</h1>
-        <p>Auto-refreshes every 10 seconds. <a href="/stats">View raw JSON stats</a></p>
+        <p>Auto-refreshes every 10 seconds. <a href="/stats">View raw JSON stats</a>
+        | <a href="/portal">Citizen portal</a> | <a href="/admin">Admin live view</a></p>
         <div class="card"><strong>Total complaints routed:</strong> """ + str(stats["total_routed"]) + """</div>
         """ + breaker_html + alerts_html + """
         <h2>Workload per department</h2>
