@@ -79,6 +79,6 @@ arrow(12.5, 4.4, 6.8, 1.62, "")
 arrow(12.5, 4.4, 9.8, 1.62, "")
 plt.text(8.0, 3.35, "routing decision", fontsize=8.5, ha="center", rotation=17)
 
-plt.title("Citizen Service Request Routing - system architecture", fontsize=13)
+plt.title("Service Request Routing - system architecture", fontsize=13)
 plt.savefig("figures/architecture.png", dpi=200, bbox_inches="tight")
 print("saved figures/architecture.png")
