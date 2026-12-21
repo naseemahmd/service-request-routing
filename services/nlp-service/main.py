@@ -11,6 +11,7 @@ Model: trained TF-IDF + Logistic Regression (see notebooks/03_model_training.ipy
 
 import os
 import json
+import time
 import logging
 import joblib
 import asyncio
@@ -83,6 +84,7 @@ async def process_message(message: aio_pika.IncomingMessage):
         prediction = predict(data["clean_text"])
 
         result = {**data, **prediction}
+        result["classified_at"] = time.time()
 
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:

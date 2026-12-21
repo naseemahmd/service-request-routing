@@ -8,6 +8,7 @@ Port: 8001
 """
 
 import re
+import time
 import uuid
 import json
 import os
@@ -98,6 +99,7 @@ async def validate(body: ComplaintRequest):
         "clean_text": clean_text,
         "citizen_id": body.citizen_id,
         "region": body.region,
+        "queued_at": time.time(),  # so the portal can show how long it waited in the queue
     }
 
     # Publish to queue

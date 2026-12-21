@@ -109,6 +109,9 @@ class RoutingInput(BaseModel):
     needs_review: bool = False
     citizen_id: str | None = None
     region: str | None = None
+    original_text: str | None = None
+    queued_at: float | None = None
+    classified_at: float | None = None
 
 
 @app.get("/health")
@@ -151,7 +154,10 @@ async def route_complaint(body: RoutingInput):
         "routed_to": final_department,
         "routing_method": routing_method,
         "nlp_confidence": body.confidence,
+        "nlp_department": body.department,
         "timestamp": time.time(),
+        "queued_at": body.queued_at,
+        "classified_at": body.classified_at,
     }
 
     # Cache the routing decision
@@ -160,6 +166,15 @@ async def route_complaint(body: RoutingInput):
         CACHE_TTL,
         json.dumps(result)
     )
+
+    # Keep the last 50 decisions for the admin page
+    recent = dict(result)
+    if body.original_text:
+        recent["text_preview"] = body.original_text[:120]
+    else:
+        recent["text_preview"] = body.clean_text[:120]
+    await redis_client.lpush("recent_routes", json.dumps(recent))
+    await redis_client.ltrim("recent_routes", 0, 49)
 
     # Increment department workload counter
     await redis_client.incr(f"workload:{final_department}")
