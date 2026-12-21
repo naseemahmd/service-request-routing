@@ -164,7 +164,11 @@ function showRecent(recent) {
         if (r.queued_at) {
             took = Math.round((r.timestamp - r.queued_at) * 1000) + " ms";
         }
-        addRow(tbody, [time, r.complaint_id.substring(0, 8), r.text_preview, r.nlp_department,
+        var guess = r.nlp_department;
+        if (guess == null) {
+            guess = "failed";
+        }
+        addRow(tbody, [time, r.complaint_id.substring(0, 8), r.text_preview, guess,
                        confidence, r.routed_to, r.routing_method, took]);
     }
 }

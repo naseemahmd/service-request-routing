@@ -183,7 +183,11 @@ async function checkComplaint(id) {
         confidence = Math.round(routing.nlp_confidence * 100) + "%";
     }
 
-    setStep(4, "done", "NLP guess: " + routing.nlp_department + " (confidence " + confidence
+    var guess = routing.nlp_department;
+    if (guess == null) {
+        guess = "NLP failed";
+    }
+    setStep(4, "done", "NLP guess: " + guess + " (confidence " + confidence
         + "). Time in queue + classifying: " + queueMs + " ms");
     setStep(5, "done", "Routing method: " + routing.routing_method + ". Routing took " + routeMs + " ms");
 
@@ -194,7 +198,7 @@ async function checkComplaint(id) {
         explain = "The NLP model was not sure (confidence below 60%), so a person will review your complaint. Its best guess was "
             + routing.nlp_department + ".";
     } else if (routing.routing_method == "keyword_fallback") {
-        explain = "The Circuit Breaker is open, so the system used simple keyword rules instead of the NLP model.";
+        explain = "The NLP model failed or the Circuit Breaker is open, so the system used simple keyword rules instead.";
     }
 
     document.getElementById("result").textContent = "Sent to: " + routing.routed_to;

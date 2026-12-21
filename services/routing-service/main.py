@@ -31,9 +31,13 @@ CIRCUIT_BREAKER_THRESHOLD = int(os.getenv("CIRCUIT_BREAKER_THRESHOLD", "3"))
 CACHE_TTL = 300  # seconds
 
 # Circuit breaker state (in-memory for simplicity)
+# closed    = normal, use the NLP result
+# open      = NLP failed 3 times in a row, use keyword fallback for 60 seconds
+# half_open = 60 seconds are up, give NLP one more try
 circuit_state = {
     "failures": 0,
     "open": False,
+    "half_open": False,
     "opened_at": None,
     "reset_timeout": 60,  # try again after 60 seconds
 }
@@ -79,26 +83,31 @@ def check_circuit_breaker() -> bool:
     """Returns True if circuit is open (NLP unavailable)."""
     if not circuit_state["open"]:
         return False
-    # Try to reset after timeout
+    # After the timeout, go half-open and let the next complaint try NLP again
     if time.time() - circuit_state["opened_at"] > circuit_state["reset_timeout"]:
-        logger.info("Circuit Breaker: attempting reset (half-open state)")
+        logger.info("Circuit Breaker: half-open, trying NLP again")
         circuit_state["open"] = False
-        circuit_state["failures"] = 0
+        circuit_state["half_open"] = True
         return False
     return True
 
 
 def record_nlp_failure():
     circuit_state["failures"] += 1
-    if circuit_state["failures"] >= CIRCUIT_BREAKER_THRESHOLD:
+    # in half-open one failure is enough to open it again
+    if circuit_state["half_open"] or circuit_state["failures"] >= CIRCUIT_BREAKER_THRESHOLD:
         circuit_state["open"] = True
+        circuit_state["half_open"] = False
         circuit_state["opened_at"] = time.time()
-        logger.warning(f"Circuit Breaker OPEN after {CIRCUIT_BREAKER_THRESHOLD} failures. Using fallback routing.")
+        logger.warning(f"Circuit Breaker OPEN after {circuit_state['failures']} failures. Using fallback routing.")
 
 
 def record_nlp_success():
+    if circuit_state["half_open"]:
+        logger.info("Circuit Breaker: NLP worked again, closing")
     circuit_state["failures"] = 0
     circuit_state["open"] = False
+    circuit_state["half_open"] = False
 
 
 class RoutingInput(BaseModel):
@@ -120,6 +129,7 @@ def health():
         "status": "ok",
         "service": "routing-service",
         "circuit_breaker_open": circuit_state["open"],
+        "circuit_breaker_half_open": circuit_state["half_open"],
         "nlp_failures": circuit_state["failures"],
     }
 
@@ -133,11 +143,16 @@ async def route_complaint(body: RoutingInput):
     redis_client = aioredis.from_url(REDIS_URL)
 
     # Determine routing method
-    if check_circuit_breaker() or body.department is None:
-        # Circuit Breaker is open — use fallback
+    if check_circuit_breaker():
+        # Circuit Breaker is open - do not trust NLP, use fallback.
+        # No failure is counted here, so the 60 second timer keeps running.
         final_department = keyword_fallback(body.clean_text)
         routing_method = "keyword_fallback"
+    elif body.department is None:
+        # NLP failed on this complaint - count it and use fallback
         record_nlp_failure()
+        final_department = keyword_fallback(body.clean_text)
+        routing_method = "keyword_fallback"
     elif body.needs_review:
         # NLP confidence too low
         final_department = "Human Review Queue"

@@ -35,6 +35,10 @@ model = None
 vectorizer = None
 department_labels = None
 
+# When this is True the service pretends the model is broken.
+# I use it to demo the Circuit Breaker in the routing service.
+fail_mode = False
+
 
 def load_model():
     global model, vectorizer, department_labels
@@ -54,11 +58,21 @@ def predict(text: str) -> dict:
     Returns department label + confidence score.
     If confidence < threshold, flags for human review.
     """
-    if model is None or vectorizer is None:
-        return {"department": "unknown", "confidence": 0.0, "needs_review": True}
+    # department = None tells the routing service that the NLP step failed
+    if fail_mode:
+        logger.warning("fail mode is on, not classifying")
+        return {"department": None, "confidence": None, "needs_review": True}
 
-    features = vectorizer.transform([text])
-    probabilities = model.predict_proba(features)[0]
+    if model is None or vectorizer is None:
+        return {"department": None, "confidence": None, "needs_review": True}
+
+    try:
+        features = vectorizer.transform([text])
+        probabilities = model.predict_proba(features)[0]
+    except Exception as e:
+        logger.error(f"Model failed on this text: {e}")
+        return {"department": None, "confidence": None, "needs_review": True}
+
     max_prob = float(probabilities.max())
     predicted_label = department_labels[probabilities.argmax()]
 
@@ -121,7 +135,17 @@ def health():
         "service": "nlp-service",
         "model_loaded": model is not None,
         "confidence_threshold": CONFIDENCE_THRESHOLD,
+        "fail_mode": fail_mode,
     }
+
+
+# Turn fail mode on or off, e.g. {"on": true}. Only for testing the Circuit Breaker.
+@app.post("/fail-mode")
+def set_fail_mode(body: dict):
+    global fail_mode
+    fail_mode = body.get("on", False)
+    logger.warning(f"fail mode set to {fail_mode}")
+    return {"fail_mode": fail_mode}
 
 
 @app.post("/classify")
