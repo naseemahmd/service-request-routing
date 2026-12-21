@@ -1,0 +1,206 @@
+<html>
+<head>
+    <title>Citizen Service Portal</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 2rem; background: #f5f5f5; max-width: 800px; margin: auto; }
+        h1 { color: #1F3864; }
+        .card { background: white; padding: 1rem 1.5rem; border-radius: 8px;
+                margin-bottom: 1rem; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+        textarea { width: 100%; height: 120px; font-family: Arial, sans-serif; font-size: 1rem; padding: 0.5rem; }
+        input { padding: 0.4rem; margin-right: 1rem; }
+        button { padding: 0.5rem 1rem; margin-top: 0.5rem; cursor: pointer; }
+        .step { padding: 0.7rem 1rem; border-left: 5px solid #ccc; margin-bottom: 0.5rem; background: #fafafa; }
+        .step.done { border-left-color: #28a745; background: #d4edda; }
+        .step.working { border-left-color: #ffc107; background: #fff3cd; }
+        .step.failed { border-left-color: #dc3545; background: #f8d7da; }
+        .step small { color: #555; display: block; margin-top: 0.3rem; }
+        .result { font-size: 1.3rem; color: #1F3864; }
+    </style>
+</head>
+<body>
+    <h1>Citizen Service Portal</h1>
+    <p>Type your complaint and watch where it goes. <a href="/admin">Admin live view</a></p>
+
+    <div class="card">
+        <textarea id="text" placeholder="Describe your problem..."></textarea>
+        <p>
+            Citizen ID (optional) <input id="citizen_id">
+            Region (optional) <input id="region">
+        </p>
+        <button onclick="submitComplaint()">Submit complaint</button>
+        <p>
+            Try an example:
+            <button onclick="useExample(0)">Credit report</button>
+            <button onclick="useExample(1)">Mortgage</button>
+            <button onclick="useExample(2)">Debt collector</button>
+            <button onclick="useExample(3)">Vague</button>
+        </p>
+    </div>
+
+    <div class="card">
+        <h2>Where is my complaint?</h2>
+        <p id="complaint_id">Nothing submitted yet.</p>
+        <div class="step" id="step1">1. Received by the API Gateway<small id="info1"></small></div>
+        <div class="step" id="step2">2. Checked and cleaned by the Validation Service<small id="info2"></small></div>
+        <div class="step" id="step3">3. Put in the RabbitMQ queue<small id="info3"></small></div>
+        <div class="step" id="step4">4. Classified by the NLP Service<small id="info4"></small></div>
+        <div class="step" id="step5">5. Routed to a department by the Routing Service<small id="info5"></small></div>
+    </div>
+
+    <div class="card" id="result_card" style="display:none">
+        <div class="result" id="result"></div>
+        <p id="result_info"></p>
+    </div>
+
+<script>
+// the dashboard service swaps this for the real gateway address from its env variable
+var gatewayUrl = "GATEWAY_PUBLIC_URL";
+var timer = null;
+
+var examples = [
+    "There is an account on my credit report that is not mine. I disputed it with the credit bureau twice and they still have not removed it.",
+    "My mortgage company added extra fees to my escrow account and my monthly payment went up without any explanation.",
+    "A debt collector keeps calling me every day about a debt I already paid off two years ago. They will not stop.",
+    "I am not happy with how I was treated and nobody is answering my emails."
+];
+
+function useExample(i) {
+    document.getElementById("text").value = examples[i];
+}
+
+// set one step to "", "working", "done" or "failed" and write a small note under it
+function setStep(n, state, note) {
+    document.getElementById("step" + n).className = "step " + state;
+    document.getElementById("info" + n).textContent = note;
+}
+
+function resetSteps() {
+    for (var i = 1; i <= 5; i++) {
+        setStep(i, "", "");
+    }
+    document.getElementById("result_card").style.display = "none";
+}
+
+async function submitComplaint() {
+    if (timer) {
+        clearInterval(timer);
+    }
+    resetSteps();
+    setStep(1, "working", "sending...");
+
+    var body = {
+        complaint_text: document.getElementById("text").value,
+        citizen_id: document.getElementById("citizen_id").value || null,
+        region: document.getElementById("region").value || null
+    };
+
+    var response;
+    try {
+        response = await fetch(gatewayUrl + "/submit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+    } catch (e) {
+        setStep(1, "failed", "Could not reach the API Gateway at " + gatewayUrl);
+        return;
+    }
+
+    var data = await response.json();
+
+    // the gateway itself said no
+    if (response.status == 429) {
+        setStep(1, "failed", "Rate limit: too many requests from you in the last minute. Wait and try again.");
+        return;
+    }
+    if (response.status == 400) {
+        setStep(1, "failed", data.detail);
+        return;
+    }
+    // the validation service said no
+    if (response.status == 422) {
+        setStep(1, "done", "Accepted by the gateway");
+        setStep(2, "failed", "Rejected: " + data.detail);
+        return;
+    }
+    if (!response.ok) {
+        setStep(1, "done", "Accepted by the gateway");
+        setStep(2, "failed", data.detail);
+        return;
+    }
+
+    // steps 1 to 3 are done as soon as the gateway answers
+    var id = data.data.complaint_id;
+    document.getElementById("complaint_id").textContent = "Complaint ID: " + id;
+    setStep(1, "done", "Accepted, rate limit OK");
+    setStep(2, "done", "Clean text: " + data.data.clean_text_preview);
+    setStep(3, "done", "Status: " + data.data.status);
+    setStep(4, "working", "waiting for the NLP Service to pick it up...");
+
+    // now ask the dashboard every second where it is
+    timer = setInterval(function () { checkComplaint(id); }, 1000);
+    checkComplaint(id);
+}
+
+async function checkComplaint(id) {
+    var response = await fetch("/track/" + id);
+    var data = await response.json();
+    var routing = data.routing;
+    var queue = data.queue;
+
+    if (routing.status == "routing_service_down") {
+        setStep(5, "failed", "The Routing Service is not answering right now.");
+        return;
+    }
+
+    // not routed yet - show what RabbitMQ is doing
+    if (routing.status == "not_found") {
+        if (!queue.reachable) {
+            setStep(4, "working", "Still waiting. (Could not reach RabbitMQ to check the queue.)");
+        } else if (queue.consumers == 0) {
+            setStep(4, "failed", "The NLP Service is not listening to the queue. Your complaint is safe in RabbitMQ ("
+                + queue.waiting + " waiting) and will be processed when it comes back.");
+        } else {
+            setStep(4, "working", "In the queue: " + queue.waiting + " waiting, "
+                + queue.being_processed + " being processed, " + queue.consumers + " NLP consumer(s) listening.");
+        }
+        return;
+    }
+
+    // routed - stop checking and show the result
+    clearInterval(timer);
+    timer = null;
+
+    var queueMs = "?";
+    var routeMs = "?";
+    if (routing.queued_at && routing.classified_at) {
+        queueMs = Math.round((routing.classified_at - routing.queued_at) * 1000);
+        routeMs = Math.round((routing.timestamp - routing.classified_at) * 1000);
+    }
+
+    var confidence = "none";
+    if (routing.nlp_confidence != null) {
+        confidence = Math.round(routing.nlp_confidence * 100) + "%";
+    }
+
+    setStep(4, "done", "NLP guess: " + routing.nlp_department + " (confidence " + confidence
+        + "). Time in queue + classifying: " + queueMs + " ms");
+    setStep(5, "done", "Routing method: " + routing.routing_method + ". Routing took " + routeMs + " ms");
+
+    var explain = "";
+    if (routing.routing_method == "nlp_classifier") {
+        explain = "The NLP model was confident enough, so your complaint went straight to this department.";
+    } else if (routing.routing_method == "low_confidence_flagged") {
+        explain = "The NLP model was not sure (confidence below 60%), so a person will review your complaint. Its best guess was "
+            + routing.nlp_department + ".";
+    } else if (routing.routing_method == "keyword_fallback") {
+        explain = "The Circuit Breaker is open, so the system used simple keyword rules instead of the NLP model.";
+    }
+
+    document.getElementById("result").textContent = "Sent to: " + routing.routed_to;
+    document.getElementById("result_info").textContent = explain;
+    document.getElementById("result_card").style.display = "block";
+}
+</script>
+</body>
+</html>

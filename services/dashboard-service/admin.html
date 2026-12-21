@@ -1,0 +1,185 @@
+<html>
+<head>
+    <title>Admin Live View</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 2rem; background: #f5f5f5; }
+        h1 { color: #1F3864; }
+        .card { background: white; padding: 1rem 1.5rem; border-radius: 8px;
+                margin-bottom: 1rem; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+        .box { display: inline-block; padding: 0.5rem 1rem; margin: 0.3rem; border-radius: 6px; }
+        .up { background: #d4edda; }
+        .down { background: #f8d7da; }
+        .big { font-size: 1.8rem; font-weight: bold; color: #1F3864; }
+        .num { display: inline-block; margin-right: 2rem; text-align: center; }
+        table { border-collapse: collapse; background: white; width: 100%; }
+        td, th { padding: 0.4rem 0.8rem; border-bottom: 1px solid #ddd; text-align: left; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+    <h1>Admin Live View</h1>
+    <p>Updates every 2 seconds. Last update: <span id="updated">-</span>.
+       <a href="/portal">Citizen portal</a> | <a href="/">Old dashboard</a></p>
+
+    <div class="card">
+        <h2>Services</h2>
+        <div id="services"></div>
+    </div>
+
+    <div class="card">
+        <h2>RabbitMQ - complaint_queue</h2>
+        <div id="queue"></div>
+        <p><small>RabbitMQ refreshes these numbers about every 5 seconds.</small></p>
+    </div>
+
+    <div class="card" id="breaker"></div>
+
+    <div class="card">
+        <h2>Latest complaints and where they went</h2>
+        <table>
+            <thead>
+                <tr><th>Time</th><th>ID</th><th>Complaint</th><th>NLP guess</th><th>Confidence</th>
+                    <th>Routed to</th><th>Method</th><th>Queue to routed</th></tr>
+            </thead>
+            <tbody id="recent"></tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>Workload per department</h2>
+        <table><tbody id="workload"></tbody></table>
+    </div>
+
+<script>
+// add one table row; using textContent so complaint text can not inject HTML
+function addRow(tbody, values) {
+    var tr = document.createElement("tr");
+    for (var i = 0; i < values.length; i++) {
+        var td = document.createElement("td");
+        td.textContent = values[i];
+        tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+}
+
+function addNumber(parent, label, value) {
+    var div = document.createElement("div");
+    div.className = "num";
+    var big = document.createElement("div");
+    big.className = "big";
+    big.textContent = value;
+    div.appendChild(big);
+    div.appendChild(document.createTextNode(label));
+    parent.appendChild(div);
+}
+
+async function refresh() {
+    try {
+        var response = await fetch("/live");
+        var data = await response.json();
+        showServices(data);
+        showQueue(data.queue);
+        showBreaker(data.stats.circuit_breaker);
+        showRecent(data.recent);
+        showWorkload(data.stats.department_workload);
+        document.getElementById("updated").textContent = new Date().toLocaleTimeString();
+    } catch (e) {
+        document.getElementById("updated").textContent = "failed to load (" + e + ")";
+    }
+    // wait 2 seconds after each answer, so slow answers do not pile up
+    setTimeout(refresh, 2000);
+}
+
+function showServices(data) {
+    var div = document.getElementById("services");
+    div.innerHTML = "";
+    var names = Object.keys(data.services);
+    for (var i = 0; i < names.length; i++) {
+        var box = document.createElement("span");
+        box.className = "box " + data.services[names[i]];
+        box.textContent = names[i] + ": " + data.services[names[i]];
+        div.appendChild(box);
+    }
+    var rabbit = document.createElement("span");
+    if (data.queue.reachable) {
+        rabbit.className = "box up";
+        rabbit.textContent = "rabbitmq: up";
+    } else {
+        rabbit.className = "box down";
+        rabbit.textContent = "rabbitmq: down";
+    }
+    div.appendChild(rabbit);
+}
+
+function showQueue(queue) {
+    var div = document.getElementById("queue");
+    div.innerHTML = "";
+    if (!queue.reachable) {
+        div.textContent = "Could not reach the RabbitMQ management API. " + (queue.error || "");
+        return;
+    }
+    addNumber(div, "waiting", queue.waiting);
+    addNumber(div, "being processed", queue.being_processed);
+    addNumber(div, "NLP consumers", queue.consumers);
+    addNumber(div, "published (total)", queue.total_published);
+    addNumber(div, "done (total)", queue.total_done);
+    addNumber(div, "in per second", queue.publish_rate);
+    addNumber(div, "out per second", queue.done_rate);
+    if (queue.consumers == 0) {
+        var warn = document.createElement("p");
+        warn.className = "box down";
+        warn.textContent = "No NLP consumer is listening. New complaints will wait in the queue until nlp-service is back.";
+        div.appendChild(warn);
+    }
+}
+
+function showBreaker(breaker) {
+    var div = document.getElementById("breaker");
+    if (breaker.error) {
+        div.className = "card down";
+        div.textContent = "Circuit Breaker: could not reach the routing service";
+    } else if (breaker.open) {
+        div.className = "card down";
+        div.textContent = "Circuit Breaker: OPEN - routing by keyword fallback (" + breaker.nlp_failures + " NLP failures)";
+    } else {
+        div.className = "card up";
+        div.textContent = "Circuit Breaker: closed - routing by the NLP model (" + breaker.nlp_failures + " NLP failures)";
+    }
+}
+
+function showRecent(recent) {
+    var tbody = document.getElementById("recent");
+    tbody.innerHTML = "";
+    if (recent.length == 0) {
+        addRow(tbody, ["No complaints routed yet"]);
+        return;
+    }
+    for (var i = 0; i < recent.length; i++) {
+        var r = recent[i];
+        var time = new Date(r.timestamp * 1000).toLocaleTimeString();
+        var confidence = "-";
+        if (r.nlp_confidence != null) {
+            confidence = Math.round(r.nlp_confidence * 100) + "%";
+        }
+        var took = "-";
+        if (r.queued_at) {
+            took = Math.round((r.timestamp - r.queued_at) * 1000) + " ms";
+        }
+        addRow(tbody, [time, r.complaint_id.substring(0, 8), r.text_preview, r.nlp_department,
+                       confidence, r.routed_to, r.routing_method, took]);
+    }
+}
+
+function showWorkload(workload) {
+    var tbody = document.getElementById("workload");
+    tbody.innerHTML = "";
+    var names = Object.keys(workload);
+    names.sort(function (a, b) { return workload[b] - workload[a]; });
+    for (var i = 0; i < names.length; i++) {
+        addRow(tbody, [names[i], workload[names[i]]]);
+    }
+}
+
+refresh();
+</script>
+</body>
+</html>
