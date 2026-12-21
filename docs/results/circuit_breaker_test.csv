@@ -1,0 +1,4 @@
+workers,sent,failed,routed,lost,submit_avg_ms,submit_p95_ms,latency_avg_ms,latency_p95_ms,latency_max_ms,throughput_per_s,auto_routed,accuracy_auto_routed,human_review_rate,keyword_fallback,phase,breaker_open_after
+5,30,0,30,0,21.9,50.7,172.4,235.6,237.3,87.5,24,0.917,0.2,0,1 normal,False
+5,30,0,30,0,16.2,25.6,149.0,217.2,218.7,103.9,0,0,0.0,30,2 nlp failing,True
+5,30,0,30,0,25.5,64.7,170.6,239.1,242.5,84.4,24,0.875,0.2,0,3 nlp back,False
