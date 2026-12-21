@@ -104,7 +104,7 @@ Download the [Kaggle Consumer Complaint Database](https://www.kaggle.com/dataset
 
 ### 2. Notebooks
 ```bash
-pip install pandas scikit-learn==1.8.0 joblib matplotlib jupyter
+pip install -r notebooks/requirements.txt
 ```
 Run them in order:
 
@@ -117,7 +117,9 @@ Run them in order:
 
 Random seed: `random_state=42` everywhere (sampling, split, model, load test).
 
-Model settings: `TfidfVectorizer(max_features=20000, ngram_range=(1, 2))`, `LogisticRegression(C=1.0)`, confidence threshold 0.6 (below that the complaint goes to human review).
+Model settings: `TfidfVectorizer(max_features=20000, ngram_range=(1, 2), stop_words="english", min_df=3)`, `LogisticRegression(C=1.0, class_weight="balanced", max_iter=1000)`, confidence threshold 0.6 (below that the complaint goes to human review).
+
+Full reproducibility checklist: [docs/reproducibility_checklist.md](docs/reproducibility_checklist.md)
 
 ### 3. Load test
 With the system running and `data/processed/test.csv` created by notebook 02:
@@ -174,6 +176,7 @@ notebooks/         01-04, data exploration to baseline comparison
 scripts/           send_test_data.py, load_test.py
 docs/figures/      charts and architecture diagram
 docs/results/      load test and circuit breaker results
+docs/reproducibility_checklist.md
 data/              raw and processed data (not in git)
 config/rabbitmq/   RabbitMQ config
 ```

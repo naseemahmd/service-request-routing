@@ -1,0 +1,9 @@
+# packages for the notebooks (01-04) and scripts/load_test.py
+# versions are the ones I ran with (Python 3.13.9)
+# scikit-learn must match services/nlp-service/requirements.txt, or the saved model will not load
+pandas==2.3.3
+numpy==2.3.5
+scikit-learn==1.8.0
+joblib==1.5.2
+matplotlib==3.10.8
+jupyter
