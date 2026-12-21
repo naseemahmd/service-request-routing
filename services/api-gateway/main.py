@@ -75,6 +75,9 @@ async def submit_complaint(request: Request, body: ComplaintRequest):
                 f"{VALIDATION_SERVICE_URL}/validate",
                 json=body.model_dump()
             )
+            # validation said no (e.g. only numbers) - pass its reason back to the citizen
+            if response.status_code == 422:
+                raise HTTPException(status_code=422, detail=response.json().get("detail"))
             response.raise_for_status()
             return {
                 "status": "received",
